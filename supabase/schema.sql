@@ -19,6 +19,7 @@ create table if not exists public.courses (
   youtube_url  text,
   summary_md   text,
   published    boolean not null default false,
+  reviewed     boolean not null default true,   -- false : brouillons du texte officiel, pas encore relus (reviewed.sql)
   managed_by   text not null default 'pipeline' check (managed_by in ('pipeline', 'manual')),
   updated_at   timestamptz not null default now()
 );

@@ -76,6 +76,9 @@ export default function Course() {
       <header className="course-head">
         <h1>{course.title}</h1>
         <p className="meta">
+          {course.reviewed === false && (
+            <span className="badge unreviewed" title="ملخص وبطاقات مُعدّة من نص الدرس، لم تُراجع بعد">غير مراجع</span>
+          )}
           {course.teacher && <span>{course.teacher}</span>}
           {course.date && <span>{course.date}</span>}
           {course.duration && <span>{course.duration}</span>}

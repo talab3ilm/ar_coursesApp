@@ -3,7 +3,7 @@ import { supabase } from './supabase'
 import { WANT_VIDEO } from '../config'
 
 // Sans vidéo, l'URL YouTube et les chapitres ne sont ni lus ni accessibles à anon (hide_video.sql).
-const COURSE_FIELDS = 'id, subject_id, number, title, teacher, date, duration' + (WANT_VIDEO ? ', youtube_url' : '')
+const COURSE_FIELDS = 'id, subject_id, number, title, teacher, date, duration, reviewed' + (WANT_VIDEO ? ', youtube_url' : '')
 
 async function run(query) {
   const { data, error } = await query

@@ -66,9 +66,10 @@ surveiller si on héberge les `.apkg`.
 - `chapters` : `course_id`, `seconds`, `title` (horodatages pour la vidéo).
 - Bucket Storage `content/<subject>/<course_id>/` : `resume.md`, `anki.tsv`, `anki.apkg`,
   `mindmap.json`. Les fichiers y sont renommés ainsi quel que soit leur nom dans le vault :
-  `publish.py` accepte `anki*.tsv`, `anki*.apkg`, `resume-ok.md` ou `resume.md` (le premier
-  trouvé) et `mindmap-ok.json` uniquement (jamais `mindmap.json`, brouillon non relu) ; il ne
-  modifie jamais le vault lui-même.
+  `publish.py` prend, par ordre de préférence, `resume-ok.md` > `resume.md`, `anki-ok.tsv` > `anki.tsv`,
+  `mindmap-ok.json` > `mindmap.json` (règle du 2026-12-01, voir le journal ; les brouillons ne sont acceptés
+  que si `meta.md` porte `text_source: academy …`) ; il ne modifie jamais le vault lui-même.
+  `courses.reviewed` (`supabase/reviewed.sql`) dit si le résumé publié est relu (`resume-ok.md`).
 
 Règle de cohabitation CI / admin : l'action CI ne touche jamais une ligne `managed_by =
 manual` ; le tableau de bord peut basculer une ligne en `manual` pour figer une correction.
@@ -395,4 +396,17 @@ traitements longs délégués à des sous-agents en arrière-plan.
   nettoyé est dans `ar_audioToMd/temp/mindmap-ok-Y2iDJNpa7wg.json`, à déposer par l'utilisateur sous le nom
   `mindmap-ok.json` dans le dossier de la sira du vault (`raw/youtube/2022-09-15-15-13 … [Y2iDJNpa7wg]/`). Reste à
   statuer sur les 10 éléments « خ » repris de la carte de l'académie.
-
+- Cours « non relus » (2026-12-01, décision de l'utilisateur, 2 cours publiés sur 45 jusque-là) : un cours YouTube
+  est publiable si `resume-ok.md` existe (état « relu ») **ou** si `resume.md` existe et que `meta.md` porte
+  `text_source: academy <id>` (brouillons tirés du texte officiel de la plateforme, état « non relu ») ; un dossier
+  Whisper seul (ni `-ok` ni `text_source`) n'est pas publié. Fichiers par préférence : `resume-ok.md` > `resume.md`,
+  `anki-ok.tsv` > `anki.tsv`, `mindmap-ok.json` > `mindmap.json` ; `mindmap-captures.json` n'est jamais publié
+  (seulement signalé dans le dry-run). Colonne `courses.reviewed` (`supabase/reviewed.sql`, **à exécuter par
+  l'utilisateur avant** de relancer `publish.py`, qui s'arrête sans rien écrire si elle manque, et avant de pousser le
+  front, qui la lit dans `COURSE_FIELDS`) ; dès qu'un `resume-ok.md` apparaît, le cours repasse `reviewed = true` à la
+  publication suivante. Front : badge doré « غير مراجع » (`.badge.unreviewed`) dans les métadonnées de la liste
+  (`Home.jsx`) et de l'en-tête du cours (`Course.jsx`), rien sur les cours relus ; `/admin` lit la colonne sans
+  l'afficher. Les dossiers `raw/academy/` gardent l'ancienne exigence (`resume-ok.md`, leur `meta.md` n'a pas de
+  `text_source`) et restent écartés quand un cours YouTube couvre la même leçon. Dry-run du 2026-12-01 : 38 cours
+  publiables (36 non relus ; aqida 8, fiqh 7, nahw 7, sira 7, tajwid 6, tazkiya 3), 11 dossiers YouTube Whisper seuls
+  écartés (9 لقاء افتتاحي, tajwid 07, tazkiya 04).

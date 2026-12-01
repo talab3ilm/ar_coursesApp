@@ -59,6 +59,7 @@ export default function Home() {
                     <span className="num">{c.number ?? '•'}</span>
                     <span className="course-title">{c.title}</span>
                     <span className="meta">
+                      {c.reviewed === false && <span className="badge unreviewed">غير مراجع</span>}
                       {c.teacher && <span>{c.teacher}</span>}
                       {c.date && <span>{c.date}</span>}
                       {c.duration && <span>{c.duration}</span>}

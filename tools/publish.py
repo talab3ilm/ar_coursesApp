@@ -11,7 +11,12 @@ Secrets : SUPABASE_URL (ou VITE_SUPABASE_URL) et SUPABASE_SERVICE_ROLE_KEY, lus 
 l'environnement, sinon dans --env-file (.env.local par défaut, ignoré par git).
 
 Règles :
-- un cours est publiable s'il contient meta.md, resume-ok.md et anki-ok.tsv (ou anki.tsv) ;
+- un cours est publiable s'il contient meta.md, anki-ok.tsv (ou anki.tsv) et soit resume-ok.md (cours « relu »,
+  reviewed = true), soit resume.md avec `text_source: academy …` dans meta.md (brouillons tirés du texte officiel
+  de la plateforme, cours « non relu », reviewed = false, décision du 2026-12-01) ; un dossier Whisper seul
+  (ni -ok ni text_source) n'est pas publié ; dès qu'un resume-ok.md apparaît le cours repasse « relu » ;
+- fichiers publiés, par ordre de préférence : resume-ok.md > resume.md, anki-ok.tsv > anki.tsv,
+  mindmap-ok.json > mindmap.json (mindmap-captures.json : jamais, seulement signalé) ;
 - les lignes courses.managed_by = 'manual' ne sont jamais touchées ;
 - un cours publié par le pipeline et absent du vault est dépublié, pas supprimé ;
 - guid d'une carte = colonne guid du TSV si présente, sinon hachage (course_id, question) ;
@@ -64,27 +69,54 @@ SUBJECTS = {
     "aqida": ("التوحيد والعقيدة", 3), "nahw": ("النحو", 4), "tazkiya": ("التزكية", 5), "fiqh": ("الفقه", 6),
 }
 SUBJECT_NAMES = {k: v[0] for k, v in SUBJECTS.items()}
-# Fichiers relus (convention « -ok ») : resume-ok.md, anki-ok.tsv (repli : anki.tsv), mindmap-ok.json
-# (jamais mindmap.json, brouillon non relu). Dans Storage ils sont renommés resume.md, anki.tsv, mindmap.json.
+# Fichiers relus (convention « -ok ») d'abord, brouillons ensuite : resume-ok.md > resume.md, anki-ok.tsv > anki.tsv,
+# mindmap-ok.json > mindmap.json. Les brouillons ne sont acceptés que pour un cours dont le texte vient de la
+# plateforme (`text_source: academy …` dans meta.md), publié « non relu » (courses.reviewed = false).
+# Dans Storage les fichiers sont renommés resume.md, anki.tsv, mindmap.json quel que soit leur nom dans le vault.
+RESUME_CANDIDATES = ("resume-ok.md", "resume.md")
 ANKI_CANDIDATES = ("anki-ok.tsv", "anki.tsv")
-MINDMAP_FILE = "mindmap-ok.json"
+MINDMAP_CANDIDATES = ("mindmap-ok.json", "mindmap.json")
+MINDMAP_CAPTURES = "mindmap-captures.json"  # variante avec captures d'écran : pas publiée pour l'instant, signalée
+
+
+def find_first(folder: Path, names: tuple[str, ...]) -> Path | None:
+    return next((folder / n for n in names if (folder / n).exists()), None)
 
 
 def find_anki(folder: Path) -> Path | None:
-    return next((folder / n for n in ANKI_CANDIDATES if (folder / n).exists()), None)
+    return find_first(folder, ANKI_CANDIDATES)
 
 
-def missing_files(folder: Path) -> list[str]:
-    missing = [f for f in ("meta.md", "resume-ok.md") if not (folder / f).exists()]
+def official_text(meta: dict) -> bool:
+    """Vrai quand les brouillons du dossier sont tirés du texte officiel de la plateforme."""
+    return meta.get("text_source", "").split()[:1] == ["academy"]
+
+
+def find_resume(folder: Path, meta: dict) -> Path | None:
+    """resume-ok.md (relu), sinon resume.md si le texte source est officiel ; None sinon."""
+    ok = folder / "resume-ok.md"
+    if ok.exists():
+        return ok
+    draft = folder / "resume.md"
+    return draft if draft.exists() and official_text(meta) else None
+
+
+def missing_files(folder: Path, meta: dict | None) -> list[str]:
+    if meta is None:
+        return ["meta.md"]
+    missing = []
+    if find_resume(folder, meta) is None:
+        missing.append("resume-ok.md" if (folder / "resume.md").exists() else "resume-ok.md ou resume.md")
     if find_anki(folder) is None:
         missing.append("anki-ok.tsv")
     return missing
 
 
-def storage_files(folder: Path) -> list[tuple[Path, str]]:
+def storage_files(folder: Path, meta: dict) -> list[tuple[Path, str]]:
     """(fichier du vault, nom dans Storage) pour les fichiers présents."""
-    pairs = [(folder / "resume-ok.md", "resume.md"), (find_anki(folder), "anki.tsv"), (folder / MINDMAP_FILE, "mindmap.json")]
-    return [(src, dst) for src, dst in pairs if src is not None and src.exists()]
+    pairs = [(find_resume(folder, meta), "resume.md"), (find_anki(folder), "anki.tsv"),
+             (find_first(folder, MINDMAP_CANDIDATES), "mindmap.json")]
+    return [(src, dst) for src, dst in pairs if src is not None]
 MIME = {".md": "text/markdown", ".tsv": "text/tab-separated-values", ".json": "application/json"}
 FRONTMATTER = re.compile(r"\A---\s*\n.*?\n---[ \t]*\n?", re.DOTALL)
 TASHKEEL = re.compile(r"[ؐ-ًؚ-ٰٟۖ-ۭـ]")
@@ -111,13 +143,15 @@ class Course:
     mindmap: dict | None = None
     chapters_from: str | None = None  # vidéo YouTube dont on prend les chapitres
     raw_summary: str = ""
+    reviewed: bool = True  # False : brouillons du texte officiel, pas encore relus (badge « غير مراجع »)
+    meta: dict = field(default_factory=dict)
 
     def row(self) -> dict:
         return {
             "id": self.id, "subject_id": self.subject_id, "number": self.number, "title": self.title,
             "teacher": self.teacher, "date": self.date, "duration": self.duration,
             "youtube_url": self.youtube_url, "summary_md": self.summary_md, "published": True,
-            "managed_by": "pipeline", "updated_at": "now()",
+            "reviewed": self.reviewed, "managed_by": "pipeline", "updated_at": "now()",
         }
 
 
@@ -190,11 +224,14 @@ def parse_chapters(summary_md: str, course_id: str) -> list[dict]:
     return chapters
 
 
-def read_common(course: Course, folder: Path) -> None:
-    course.raw_summary = strip_frontmatter((folder / "resume-ok.md").read_text(encoding="utf-8"))
+def read_common(course: Course, folder: Path, meta: dict) -> None:
+    course.meta = meta
+    resume = find_resume(folder, meta)
+    course.reviewed = resume.name == "resume-ok.md"
+    course.raw_summary = strip_frontmatter(resume.read_text(encoding="utf-8"))
     course.cards = parse_cards(find_anki(folder), course.id)
-    mindmap = folder / MINDMAP_FILE
-    if mindmap.exists():
+    mindmap = find_first(folder, MINDMAP_CANDIDATES)
+    if mindmap is not None:
         course.mindmap = json.loads(mindmap.read_text(encoding="utf-8"))
 
 
@@ -215,7 +252,7 @@ def youtube_course(folder: Path, meta: dict, skipped: list[str]) -> Course | Non
                     youtube_url=meta.get("url") or f"https://www.youtube.com/watch?v={meta['id']}")
     m = TRAILING_NUMBER.search(title) or LESSON_NUMBER.search(title)
     course.number = int(m.group(1)) if m else None
-    read_common(course, folder)
+    read_common(course, folder, meta)
     return course
 
 
@@ -243,7 +280,7 @@ def academy_course(folder: Path, meta: dict, skipped: list[str]) -> Course | Non
                     title=f"{subject_name} - الدرس {lesson}" if lesson else subject_name,
                     number=int(lesson) if lesson and lesson.isdigit() else None,
                     date=meta.get("date") or None)
-    read_common(course, folder)
+    read_common(course, folder, meta)
     return course
 
 
@@ -283,11 +320,11 @@ def scan_vault(vault: Path, skipped: list[str]) -> list[Course]:
     dates = platform_dates(vault)
     folders = sorted((vault / "raw" / "youtube").glob("*/")) + sorted((vault / "raw" / "academy").glob("*/*/"))
     for folder in folders:
-        missing = missing_files(folder)
+        meta = parse_frontmatter(folder / "meta.md") if (folder / "meta.md").exists() else None
+        missing = missing_files(folder, meta)
         if missing:
             skipped.append(f"{folder.name} : manque {', '.join(missing)}")
             continue
-        meta = parse_frontmatter(folder / "meta.md")
         builder = academy_course if meta.get("source") == "academy" else youtube_course
         course = builder(folder, meta, skipped)
         if course:
@@ -443,7 +480,7 @@ def publish_subjects(sb: Supabase) -> None:
 
 def publish(sb: Supabase, course: Course) -> None:
     sb.upsert("courses", [course.row()], "id")
-    for path, dst in storage_files(course.folder):
+    for path, dst in storage_files(course.folder, course.meta):
         sb.upload("content", f"{course.subject_id}/{course.id}/{dst}", path.read_bytes(), MIME[path.suffix])
     cid = urllib.parse.quote(course.id)
     sb.delete("cards", f"course_id=eq.{cid}")
@@ -485,7 +522,10 @@ def main() -> int:
 
     def describe(c: Course) -> None:
         extra = ", mindmap" if c.mindmap else ""
-        print(f"{c.subject_id}/{c.id}  n°{c.number}  « {c.title} »  {len(c.cards)} cartes, "
+        if (c.folder / MINDMAP_CAPTURES).exists():
+            extra += f" ({MINDMAP_CAPTURES} présent, non publié)"
+        state = "relu" if c.reviewed else "non relu"
+        print(f"{c.subject_id}/{c.id}  n°{c.number}  « {c.title} »  {state}, {len(c.cards)} cartes, "
               f"{len(c.chapters)} chapitres{extra}")
 
     if args.dry_run:
@@ -494,12 +534,21 @@ def main() -> int:
             describe(c)
         for s in skipped:
             print(f"  ignoré  {s}")
-        print(f"{len(courses)} cours publiable(s), {len(skipped)} dossier(s) ignoré(s) — rien envoyé (dry-run)")
+        unreviewed = sum(not c.reviewed for c in courses)
+        print(f"{len(courses)} cours publiable(s) dont {unreviewed} non relu(s), {len(skipped)} dossier(s) ignoré(s)"
+              " — rien envoyé (dry-run)")
         return 0
 
     sb = connect(args.env_file)
+    # La colonne courses.reviewed (supabase/reviewed.sql) est lue d'abord : sans elle, on s'arrête avant
+    # d'avoir touché la base, plutôt que d'échouer au premier cours ou de publier des brouillons sans état.
+    try:
+        existing = {r["id"]: r for r in sb.select("courses", "select=id,managed_by,published,reviewed")}
+    except SystemExit as e:
+        if "reviewed" in str(e):
+            raise SystemExit(f"{e}\n  -> exécuter supabase/reviewed.sql dans l'éditeur SQL de Supabase, puis relancer.")
+        raise
     publish_subjects(sb)
-    existing = {r["id"]: r for r in sb.select("courses", "select=id,managed_by,published")}
     for c in courses:
         if existing.get(c.id, {}).get("managed_by") == "manual":
             print(f"  conservé (manual) {c.id}")

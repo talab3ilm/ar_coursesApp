@@ -455,6 +455,8 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 .sugg-head { width: 100%; text-align: start; background: none; border: 0; padding: 8px 4px; display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: baseline; }
 .sugg-head:hover { color: var(--accent); }
 .badge { font-size: 0.72rem; font-weight: 700; border-radius: 999px; padding: 0 8px; border: 1px solid currentColor; }
+/* Cours publié depuis des brouillons non relus (courses.reviewed = false) : discret, couleur or. */
+.badge.unreviewed { color: var(--gold); font-weight: 600; align-self: center; }
 .st-new { color: var(--b2); } .st-reviewed { color: var(--b4); } .st-accepted, .st-applied { color: var(--ok); } .st-rejected { color: var(--ko); }
 .sugg-body { padding: 4px 4px 14px; display: flex; flex-direction: column; gap: 8px; }
 .sugg-body h4 { margin: 0 0 4px; font-size: 0.85rem; color: var(--muted); }

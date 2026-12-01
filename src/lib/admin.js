@@ -43,7 +43,7 @@ export const listAllCourses = () =>
   run(
     supabase
       .from('courses')
-      .select('id, subject_id, number, title, teacher, date, duration, youtube_url, published, managed_by, updated_at')
+      .select('id, subject_id, number, title, teacher, date, duration, youtube_url, published, reviewed, managed_by, updated_at')
       .order('subject_id')
       .order('number'),
   )
