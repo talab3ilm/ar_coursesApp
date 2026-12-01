@@ -15,7 +15,7 @@ async function run(query) {
 export async function fetchCatalog() {
   const [subjects, courses] = await Promise.all([
     run(supabase.from('subjects').select('id, name_ar, position').order('position')),
-    run(supabase.from('courses').select(COURSE_FIELDS).order('number', { nullsFirst: false }).order('date')),
+    run(supabase.from('courses').select(COURSE_FIELDS).eq('published', true).order('number', { nullsFirst: false }).order('date')),
   ])
   return subjects.map((s) => ({ ...s, courses: courses.filter((c) => c.subject_id === s.id) }))
 }
